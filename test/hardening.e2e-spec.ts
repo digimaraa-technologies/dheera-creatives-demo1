@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it, mock } from 'node:test';
 import { Logger } from '@nestjs/common';
@@ -35,6 +37,7 @@ import { PrismaExceptionFilter } from '../src/common/prisma-exception.filter';
 import { hardenApp, securityHeaders } from '../src/common/security-headers';
 import { validateEnvironment } from '../src/config/env.validation';
 import { ProductsService } from '../src/products/products.service';
+import { loadEnvFile } from '../prisma/load-env';
 import { TEST_PASSWORD, adminOrigin, createTestContext, type TestContext } from './helpers/admin-session';
 
 const PUBLIC_DIR = join(process.cwd(), 'public');
@@ -882,6 +885,80 @@ describe('PrismaExceptionFilter', () => {
       statusCode: 500,
       message: 'Internal server error',
     });
+  });
+
+  it('maps PrismaClientInitializationError to a generic 503 without leaking details', () => {
+    let status: number | undefined;
+    let body: unknown;
+
+    const response = {
+      status(value: number) {
+        status = value;
+        return response;
+      },
+      json(value: unknown) {
+        body = value;
+        return response;
+      },
+    };
+    const host = {
+      switchToHttp: () => ({ getResponse: () => response }),
+    } as unknown as ArgumentsHost;
+
+    const error = new Prisma.PrismaClientInitializationError(
+      'Can\'t reach database server at `secret-host:3306` with user `root`',
+      'test',
+      'P1001',
+    );
+
+    new PrismaExceptionFilter().catch(error, host);
+
+    assert.equal(status, 503);
+    assert.deepEqual(body, {
+      statusCode: 503,
+      message: 'Service temporarily unavailable',
+    });
+    assert.equal(JSON.stringify(body).includes('secret-host'), false);
+    assert.equal(JSON.stringify(body).includes('P1001'), false);
+  });
+});
+
+describe('loadEnvFile (provisioning env loader)', () => {
+  it('loads variables from .env without overriding explicitly supplied env values', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dheera-env-'));
+    const envPath = join(dir, '.env');
+    try {
+      writeFileSync(
+        envPath,
+        [
+          '\uFEFF# Comment line',
+          'ADMIN_USERNAME="from-file"',
+          "ADMIN_EMAIL='file@example.com' # inline comment",
+          'export ADMIN_PASSWORD=secret-from-file # comment',
+          'EMPTY_VAL=',
+        ].join('\n'),
+      );
+
+      const target: Record<string, string | undefined> = {
+        ADMIN_USERNAME: 'explicit-cli-user',
+        ADMIN_PASSWORD: '',
+      };
+
+      loadEnvFile(envPath, target);
+
+      assert.equal(target.ADMIN_USERNAME, 'explicit-cli-user');
+      assert.equal(target.ADMIN_PASSWORD, '');
+      assert.equal(target.ADMIN_EMAIL, 'file@example.com');
+      assert.equal(target.EMPTY_VAL, '');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('is a no-op when the .env file does not exist', () => {
+    const target: Record<string, string | undefined> = { KEEP: '1' };
+    loadEnvFile(join(tmpdir(), 'nonexistent-dheera-env-file'), target);
+    assert.deepEqual(target, { KEEP: '1' });
   });
 });
 

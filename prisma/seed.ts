@@ -1,6 +1,7 @@
 import { PrismaClient } from '@prisma/client';
 import { hash } from 'bcryptjs';
 import { MAX_PASSWORD_BYTES, isPasswordWithinBcryptLimit } from '../src/auth/password';
+import { loadEnvFile } from './load-env';
 
 const SALT_ROUNDS = 12;
 const MIN_PASSWORD_LENGTH = 12;
@@ -14,6 +15,7 @@ function requireEnv(name: string): string {
 }
 
 async function main(): Promise<void> {
+  loadEnvFile();
   const username = requireEnv('ADMIN_USERNAME');
   const email = requireEnv('ADMIN_EMAIL').toLowerCase();
   const password = requireEnv('ADMIN_PASSWORD');

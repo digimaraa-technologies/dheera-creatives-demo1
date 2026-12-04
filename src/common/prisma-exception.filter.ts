@@ -33,18 +33,35 @@ function isClientInputError(error: Prisma.PrismaClientKnownRequestError): boolea
 }
 
 /**
- * Turns expected Prisma input errors into a generic 400 instead of leaking a
- * stack trace, while still logging unexpected failures as 500.
+ * Turns expected Prisma input errors into a generic 400 and database
+ * initialization/connectivity failures into a generic 503 instead of leaking
+ * connection details or stack traces, while logging unexpected failures as 500.
  */
-@Catch(Prisma.PrismaClientKnownRequestError)
+@Catch(
+  Prisma.PrismaClientKnownRequestError,
+  Prisma.PrismaClientInitializationError,
+)
 export class PrismaExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(PrismaExceptionFilter.name);
 
   catch(
-    error: Prisma.PrismaClientKnownRequestError,
+    error:
+      | Prisma.PrismaClientKnownRequestError
+      | Prisma.PrismaClientInitializationError,
     host: ArgumentsHost,
   ): void {
     const response = host.switchToHttp().getResponse<Response>();
+
+    if (error instanceof Prisma.PrismaClientInitializationError) {
+      this.logger.error(
+        `Database initialization failed (${error.errorCode ?? 'unknown'})`,
+      );
+      response.status(HttpStatus.SERVICE_UNAVAILABLE).json({
+        statusCode: HttpStatus.SERVICE_UNAVAILABLE,
+        message: 'Service temporarily unavailable',
+      });
+      return;
+    }
 
     if (isClientInputError(error)) {
       this.logger.warn(`Rejected invalid input (${error.code})`);
