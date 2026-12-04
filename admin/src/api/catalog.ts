@@ -7,7 +7,7 @@ import type {
   ReorderItem,
   UploadedImage,
 } from '../types';
-import { apiRequest, toQuery } from './client';
+import { apiRequest, toQuery, uploadWithProgress } from './client';
 
 export const catalogApi = {
   list(kind: CatalogKind, query: CatalogQuery): Promise<Paginated<CatalogItem>> {
@@ -43,9 +43,22 @@ export const catalogApi = {
   uploadStatus(): Promise<{ enabled: boolean }> {
     return apiRequest('/api/admin/uploads/status');
   },
-  upload(kind: CatalogKind, file: File): Promise<UploadedImage> {
+  upload(
+    kind: CatalogKind,
+    file: File,
+    onProgress?: (percent: number) => void,
+  ): Promise<UploadedImage> {
     const body = new FormData();
     body.append('image', file);
+    if (onProgress) {
+      return uploadWithProgress(`/api/admin/uploads/${kind}`, body, onProgress);
+    }
     return apiRequest(`/api/admin/uploads/${kind}`, { method: 'POST', body });
+  },
+  deleteUpload(kind: CatalogKind, imagePublicId: string): Promise<{ success: true }> {
+    return apiRequest(`/api/admin/uploads/${kind}`, {
+      method: 'DELETE',
+      body: JSON.stringify({ imagePublicId }),
+    });
   },
 };

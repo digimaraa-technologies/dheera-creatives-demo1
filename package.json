@@ -16,7 +16,7 @@
     "start": "npm run start:prod",
     "start:dev": "nest start --watch",
     "start:prod": "node dist/main.js",
-    "test": "tsc -p tsconfig.test.json && node --test --test-concurrency=1 .test-dist/test/app.e2e-spec.js .test-dist/test/database.e2e-spec.js .test-dist/test/auth.e2e-spec.js .test-dist/test/products.e2e-spec.js .test-dist/test/services.e2e-spec.js .test-dist/test/reorder.e2e-spec.js .test-dist/test/uploads.e2e-spec.js .test-dist/test/public-catalog.e2e-spec.js .test-dist/test/hardening.e2e-spec.js .test-dist/test/phase3.e2e-spec.js",
+    "test": "tsc -p tsconfig.test.json && node --test --test-concurrency=1 .test-dist/test/app.e2e-spec.js .test-dist/test/database.e2e-spec.js .test-dist/test/auth.e2e-spec.js .test-dist/test/products.e2e-spec.js .test-dist/test/services.e2e-spec.js .test-dist/test/reorder.e2e-spec.js .test-dist/test/uploads.e2e-spec.js .test-dist/test/public-catalog.e2e-spec.js .test-dist/test/hardening.e2e-spec.js .test-dist/test/phase3.e2e-spec.js .test-dist/test/cloudinary.spec.js",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
     "db:seed": "prisma db seed",
@@ -36,6 +36,7 @@
     "bcryptjs": "^3.0.3",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
+    "cloudinary": "^2.11.0",
     "joi": "^18.3.2",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2"

@@ -6,7 +6,6 @@ const MIME_BY_EXTENSION = {
   jpg: ['image/jpeg'],
   png: ['image/png'],
   webp: ['image/webp'],
-  avif: ['image/avif'],
 } as const;
 
 export type ImageExtension = keyof typeof MIME_BY_EXTENSION;
@@ -28,19 +27,12 @@ export function detectImageExtension(buffer: Buffer): ImageExtension | null {
   ) {
     return 'webp';
   }
-  if (
-    buffer.length >= 12 &&
-    buffer.subarray(4, 8).toString('ascii') === 'ftyp' &&
-    buffer.subarray(8, 32).includes(Buffer.from('avif'))
-  ) {
-    return 'avif';
-  }
   return null;
 }
 
 /**
  * Validates an uploaded image and returns its real extension.
- * Rejects anything whose bytes are not JPEG/PNG/WebP/AVIF, including SVG/HTML
+ * Rejects anything whose bytes are not JPEG/PNG/WebP, including SVG/HTML
  * disguised with an image MIME type.
  */
 export function assertAllowedImage(file: Express.Multer.File | undefined): ImageExtension {
@@ -54,7 +46,7 @@ export function assertAllowedImage(file: Express.Multer.File | undefined): Image
   const extension = detectImageExtension(file.buffer);
   if (!extension) {
     throw new BadRequestException(
-      'Unsupported image content. Allowed formats: JPEG, PNG, WebP, AVIF',
+      'Unsupported image content. Allowed formats: JPEG, PNG, WebP',
     );
   }
 

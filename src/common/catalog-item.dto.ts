@@ -13,7 +13,8 @@ import {
   Min,
 } from 'class-validator';
 import {
-  LOCAL_IMAGE_URL,
+  CATALOG_IMAGE_URL,
+  CLOUDINARY_PUBLIC_ID,
   UPLOAD_IMAGE_FILENAME,
 } from './image-url';
 
@@ -26,6 +27,7 @@ export interface CatalogItemDto {
   description: string;
   category: string;
   imageUrl: string;
+  imagePublicId: string | null;
   imageFilename: string | null;
   price: number | null;
   displayOrder: number;
@@ -57,10 +59,20 @@ export class CreateCatalogItemDto {
 
   @IsString()
   @MaxLength(2048)
-  @Matches(LOCAL_IMAGE_URL, {
-    message: 'imageUrl must be an uploaded /uploads/products/ or /uploads/services/ image path',
+  @Matches(CATALOG_IMAGE_URL, {
+    message:
+      'imageUrl must be a Cloudinary dheera/products or dheera/services URL (or legacy /uploads/ path)',
   })
   imageUrl!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  @Matches(CLOUDINARY_PUBLIC_ID, {
+    message:
+      'imagePublicId must be a valid dheera/products or dheera/services asset ID',
+  })
+  imagePublicId?: string | null;
 
   @IsOptional()
   @IsString()
@@ -68,7 +80,7 @@ export class CreateCatalogItemDto {
   @Matches(UPLOAD_IMAGE_FILENAME, {
     message: 'imageFilename must be the UUID file name of an uploaded image',
   })
-  imageFilename?: string;
+  imageFilename?: string | null;
 
   @IsOptional()
   @Type(() => Number)

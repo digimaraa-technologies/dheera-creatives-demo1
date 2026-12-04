@@ -301,8 +301,9 @@ describe('Phase 3 API hardening (e2e)', () => {
       };
     }
 
-    it('accepts only uploaded local image paths', async () => {
+    it('accepts Cloudinary and legacy local image paths', async () => {
       for (const [index, imageUrl] of [
+        `https://res.cloudinary.com/demo/image/upload/v1/dheera/products/${randomUUID()}.webp`,
         `/uploads/products/${randomUUID()}.webp`,
         `/uploads/services/${randomUUID()}.png`,
       ].entries()) {

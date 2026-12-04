@@ -15,6 +15,7 @@ export interface CatalogItem {
   description: string;
   category: string;
   imageUrl: string;
+  imagePublicId?: string | null;
   imageFilename: string | null;
   price: number | null;
   displayOrder: number;
@@ -51,7 +52,8 @@ export interface CatalogInput {
   description: string;
   category: string;
   imageUrl: string;
-  imageFilename?: string;
+  imagePublicId?: string | null;
+  imageFilename?: string | null;
   price?: number | null;
   displayOrder?: number;
   isActive?: boolean;
@@ -59,7 +61,8 @@ export interface CatalogInput {
 
 export interface UploadedImage {
   imageUrl: string;
-  imageFilename: string;
+  imagePublicId: string;
+  imageFilename?: string | null;
 }
 
 export interface ReorderItem {

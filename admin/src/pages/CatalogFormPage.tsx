@@ -1,5 +1,5 @@
 import { ArrowLeft, Save } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { catalogApi } from '../api/catalog';
 import { ApiError, assetUrl } from '../api/client';
@@ -7,11 +7,12 @@ import {
   ACCEPTED_IMAGE_TYPES,
   ImageUploader,
   MAX_IMAGE_BYTES,
+  type UploadStatus,
 } from '../components/ImageUploader';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { useToast } from '../hooks/useToast';
 import { slugify } from '../lib/format';
-import type { CatalogInput, CatalogItem, CatalogKind } from '../types';
+import type { CatalogInput, CatalogKind } from '../types';
 
 const LABELS = {
   products: { singular: 'product', plural: 'Products' },
@@ -20,6 +21,12 @@ const LABELS = {
 
 const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
+interface SelectedImageState {
+  imageUrl: string;
+  imagePublicId: string | null;
+  imageFilename?: string | null;
+}
+
 export function CatalogFormPage({ kind }: { kind: CatalogKind }) {
   const { id } = useParams<{ id: string }>();
   const isEdit = Boolean(id);
@@ -27,7 +34,6 @@ export function CatalogFormPage({ kind }: { kind: CatalogKind }) {
   const navigate = useNavigate();
   const { notify } = useToast();
 
-  const [existing, setExisting] = useState<CatalogItem | null>(null);
   const [loading, setLoading] = useState(isEdit);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -42,9 +48,30 @@ export function CatalogFormPage({ kind }: { kind: CatalogKind }) {
   const [price, setPrice] = useState('');
   const [displayOrder, setDisplayOrder] = useState('0');
   const [isActive, setIsActive] = useState(true);
+
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
+  const [selectedImage, setSelectedImage] = useState<SelectedImageState | null>(null);
+  const [pendingPublicId, setPendingPublicId] = useState<string | null>(null);
   const [uploadsEnabled, setUploadsEnabled] = useState(true);
+  const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [uploadStatus, setUploadStatus] = useState<UploadStatus>('idle');
+  const [uploadMessage, setUploadMessage] = useState<string | null>(null);
+
+  const objectUrlRef = useRef<string | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (objectUrlRef.current) {
+        URL.revokeObjectURL(objectUrlRef.current);
+        objectUrlRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -69,7 +96,6 @@ export function CatalogFormPage({ kind }: { kind: CatalogKind }) {
       .get(kind, id)
       .then((item) => {
         if (!active) return;
-        setExisting(item);
         setName(item.name);
         setSlug(item.slug);
         setSlugEdited(true);
@@ -78,11 +104,18 @@ export function CatalogFormPage({ kind }: { kind: CatalogKind }) {
         setPrice(item.price === null ? '' : String(item.price));
         setDisplayOrder(String(item.displayOrder));
         setIsActive(item.isActive);
+        setSelectedImage({
+          imageUrl: item.imageUrl,
+          imagePublicId: item.imagePublicId ?? null,
+          imageFilename: item.imageFilename ?? null,
+        });
         setPreview(assetUrl(item.imageUrl));
       })
       .catch((err: unknown) => {
         if (active) {
-          setLoadError(err instanceof Error ? err.message : `Could not load this ${labels.singular}.`);
+          setLoadError(
+            err instanceof Error ? err.message : `Could not load this ${labels.singular}.`,
+          );
         }
       })
       .finally(() => {
@@ -94,40 +127,110 @@ export function CatalogFormPage({ kind }: { kind: CatalogKind }) {
     };
   }, [kind, id, labels.singular]);
 
-  useEffect(() => {
-    if (!file) return;
-    const url = URL.createObjectURL(file);
-    setPreview(url);
-    return () => URL.revokeObjectURL(url);
-  }, [file]);
+  function clearObjectUrl() {
+    if (objectUrlRef.current) {
+      URL.revokeObjectURL(objectUrlRef.current);
+      objectUrlRef.current = null;
+    }
+  }
 
   function onNameChange(value: string) {
     setName(value);
     if (!slugEdited) setSlug(slugify(value));
   }
 
-  function onFileSelect(selected: File | null) {
+  async function onFileSelect(selected: File | null) {
     if (!selected) {
-      setFile(null);
-      setPreview(existing ? assetUrl(existing.imageUrl) : null);
+      onImageRemove();
       return;
     }
     if (!ACCEPTED_IMAGE_TYPES.includes(selected.type)) {
       setFieldErrors((current) => ({
         ...current,
-        image: 'Use a JPEG, PNG, WebP or AVIF image.',
+        image: 'Use a JPG, JPEG, PNG or WebP image.',
       }));
       return;
     }
     if (selected.size > MAX_IMAGE_BYTES) {
-      setFieldErrors((current) => ({ ...current, image: 'Images must be 5 MB or smaller.' }));
+      setFieldErrors((current) => ({
+        ...current,
+        image: 'Images must be 5 MB or smaller.',
+      }));
       return;
     }
+
     setFieldErrors((current) => {
       const { image: _image, ...rest } = current;
       return rest;
     });
+
+    clearObjectUrl();
+    const localUrl = URL.createObjectURL(selected);
+    objectUrlRef.current = localUrl;
     setFile(selected);
+    setPreview(localUrl);
+    setUploading(true);
+    setUploadProgress(0);
+    setUploadStatus('uploading');
+    setUploadMessage(null);
+
+    try {
+      const uploaded = await catalogApi.upload(kind, selected, (percent) => {
+        if (mountedRef.current) setUploadProgress(percent);
+      });
+      if (!mountedRef.current) return;
+
+      const previousPending = pendingPublicId;
+      if (previousPending && previousPending !== uploaded.imagePublicId) {
+        void catalogApi.deleteUpload?.(kind, previousPending).catch(() => undefined);
+      }
+
+      setSelectedImage({
+        imageUrl: uploaded.imageUrl,
+        imagePublicId: uploaded.imagePublicId,
+        imageFilename: uploaded.imageFilename ?? null,
+      });
+      setPendingPublicId(uploaded.imagePublicId);
+      clearObjectUrl();
+      setPreview(assetUrl(uploaded.imageUrl));
+      setUploadStatus('success');
+      setUploadMessage('Image uploaded successfully.');
+    } catch (err) {
+      if (!mountedRef.current) return;
+      clearObjectUrl();
+      setFile(null);
+      setPreview(selectedImage ? assetUrl(selectedImage.imageUrl) : null);
+      setUploadProgress(null);
+      setUploadStatus('error');
+
+      if (err instanceof ApiError && err.status === 503) {
+        setUploadsEnabled(false);
+        setUploadMessage(
+          'Cloudinary image storage is not configured. Uploads are currently unavailable.',
+        );
+      } else {
+        setUploadMessage(
+          err instanceof Error ? err.message : 'Image upload failed. Please try again.',
+        );
+      }
+    } finally {
+      if (mountedRef.current) setUploading(false);
+    }
+  }
+
+  function onImageRemove() {
+    clearObjectUrl();
+    if (pendingPublicId) {
+      const toDelete = pendingPublicId;
+      setPendingPublicId(null);
+      void catalogApi.deleteUpload?.(kind, toDelete).catch(() => undefined);
+    }
+    setFile(null);
+    setSelectedImage(null);
+    setPreview(null);
+    setUploadProgress(null);
+    setUploadStatus('idle');
+    setUploadMessage(null);
   }
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -169,7 +272,11 @@ export function CatalogFormPage({ kind }: { kind: CatalogKind }) {
       errors.displayOrder = 'Display order must be a whole number.';
     }
 
-    if (!existing && !file) errors.image = 'Choose an image.';
+    if (uploading) {
+      errors.image = 'Please wait for the image upload to finish.';
+    } else if (!selectedImage) {
+      errors.image = 'Choose an image.';
+    }
 
     if (Object.keys(errors).length > 0) {
       setFieldErrors(errors);
@@ -178,22 +285,14 @@ export function CatalogFormPage({ kind }: { kind: CatalogKind }) {
 
     setSaving(true);
     try {
-      let image = existing
-        ? { imageUrl: existing.imageUrl, imageFilename: existing.imageFilename ?? undefined }
-        : null;
-
-      if (file) {
-        const uploaded = await catalogApi.upload(kind, file);
-        image = uploaded;
-      }
-
       const payload: CatalogInput = {
         name: trimmedName,
         slug: trimmedSlug || undefined,
         description: trimmedDescription,
         category: trimmedCategory,
-        imageUrl: image!.imageUrl,
-        imageFilename: image!.imageFilename,
+        imageUrl: selectedImage!.imageUrl,
+        imagePublicId: selectedImage!.imagePublicId ?? undefined,
+        imageFilename: selectedImage!.imageFilename ?? undefined,
         price: priceValue,
         displayOrder: orderValue,
         isActive,
@@ -205,19 +304,13 @@ export function CatalogFormPage({ kind }: { kind: CatalogKind }) {
         await catalogApi.create(kind, payload);
       }
 
+      setPendingPublicId(null);
       notify(`${isEdit ? 'Updated' : 'Created'} ${labels.singular} "${trimmedName}".`);
       navigate(`/${kind}`);
     } catch (err) {
-      if (err instanceof ApiError && err.status === 503) {
-        setUploadsEnabled(false);
-        setError(
-          'Production image uploads are unavailable until durable storage is configured.',
-        );
-      } else {
-        setError(
-          err instanceof Error ? err.message : `Could not save this ${labels.singular}.`,
-        );
-      }
+      setError(
+        err instanceof Error ? err.message : `Could not save this ${labels.singular}.`,
+      );
     } finally {
       setSaving(false);
     }
@@ -255,10 +348,10 @@ export function CatalogFormPage({ kind }: { kind: CatalogKind }) {
 
       {!uploadsEnabled && (
         <div className="alert alert-warning" role="status">
-          Image uploads are disabled in production until durable storage is configured.
+          Cloudinary image storage is not configured.
           {isEdit
             ? ' You can still update text fields, visibility, or order.'
-            : ' New entries cannot be created without image storage.'}
+            : ' New entries cannot be created until Cloudinary credentials are configured.'}
         </div>
       )}
 
@@ -376,7 +469,12 @@ export function CatalogFormPage({ kind }: { kind: CatalogKind }) {
               previewUrl={preview}
               fileName={file?.name ?? null}
               disabled={saving || !uploadsEnabled}
+              uploading={uploading}
+              progress={uploadProgress}
+              uploadStatus={uploadStatus}
+              statusMessage={uploadMessage}
               onSelect={onFileSelect}
+              onRemove={onImageRemove}
             />
             {fieldErrors.image && <span className="field-error">{fieldErrors.image}</span>}
           </div>
@@ -389,7 +487,7 @@ export function CatalogFormPage({ kind }: { kind: CatalogKind }) {
           <button
             type="submit"
             className="btn btn-primary"
-            disabled={saving || (!isEdit && !uploadsEnabled)}
+            disabled={saving || uploading || (!isEdit && !uploadsEnabled && !selectedImage)}
           >
             <Save size={16} aria-hidden="true" />
             {saving ? 'Saving…' : isEdit ? 'Save changes' : `Create ${labels.singular}`}

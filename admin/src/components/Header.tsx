@@ -27,7 +27,7 @@ export function Header({ onMenu }: { onMenu(): void }) {
         <Menu size={20} />
       </button>
       <h1>{title}</h1>
-      <span className="topbar-hint">Local image storage · Session protected</span>
+      <span className="topbar-hint">Cloudinary media · Session protected</span>
     </header>
   );
 }

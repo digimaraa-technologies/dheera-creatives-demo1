@@ -26,6 +26,9 @@ interface CatalogOutcome {
 
 interface CatalogCore {
   safeImageUrl(value: unknown, origin?: string): string;
+  cloudinaryResponsiveSet(
+    value: unknown,
+  ): { src: string; srcset: string; sizes: string } | null;
   formatPrice(value: unknown): string;
   normalizeItems(items: unknown, type: string, origin?: string): CatalogItem[];
   compareItems(a: CatalogItem, b: CatalogItem): number;
@@ -54,16 +57,32 @@ const PNG = Buffer.from(
 );
 
 describe('Public catalogue helpers', () => {
-  it('keeps only same-origin uploads and bundled assets', () => {
+  it('keeps only same-origin uploads, bundled assets, and dheera Cloudinary URLs', () => {
     assert.equal(core.safeImageUrl('/uploads/products/a.png', ORIGIN), '/uploads/products/a.png');
     assert.equal(core.safeImageUrl('  /assets/logo.svg  ', ORIGIN), '/assets/logo.svg');
     assert.equal(
       core.safeImageUrl('http://localhost:3000/uploads/products/a.png?x=1', ORIGIN),
       '/uploads/products/a.png?x=1',
     );
+    assert.equal(
+      core.safeImageUrl(
+        'https://res.cloudinary.com/dheera-cloud/image/upload/v1700000000/dheera/products/photo.webp',
+        ORIGIN,
+      ),
+      'https://res.cloudinary.com/dheera-cloud/image/upload/v1700000000/dheera/products/photo.webp',
+    );
+    assert.equal(
+      core.safeImageUrl(
+        'https://res.cloudinary.com/dheera-cloud/image/upload/dheera/services/photo.jpg',
+        ORIGIN,
+      ),
+      'https://res.cloudinary.com/dheera-cloud/image/upload/dheera/services/photo.jpg',
+    );
 
     for (const value of [
       'https://evil.example/uploads/a.png',
+      'http://res.cloudinary.com/dheera-cloud/image/upload/dheera/products/photo.jpg',
+      'https://res.cloudinary.com/dheera-cloud/image/upload/other-app/photo.jpg',
       '//evil.example/uploads/a.png',
       'javascript:alert(1)',
       'data:image/png;base64,AAAA',
@@ -75,6 +94,20 @@ describe('Public catalogue helpers', () => {
     ]) {
       assert.equal(core.safeImageUrl(value, ORIGIN), '', String(value));
     }
+  });
+
+  it('builds responsive Cloudinary srcset URLs and ignores non-Cloudinary paths', () => {
+    const responsive = core.cloudinaryResponsiveSet(
+      'https://res.cloudinary.com/dheera-cloud/image/upload/v123/dheera/products/item.webp',
+    );
+    assert.ok(responsive);
+    assert.equal(
+      responsive.src,
+      'https://res.cloudinary.com/dheera-cloud/image/upload/f_auto,q_auto,c_limit,w_720/v123/dheera/products/item.webp',
+    );
+    assert.match(responsive.srcset, /w_480\/v123\/dheera\/products\/item\.webp 480w/);
+    assert.match(responsive.srcset, /w_1080\/v123\/dheera\/products\/item\.webp 1080w/);
+    assert.equal(core.cloudinaryResponsiveSet('/uploads/products/a.png'), null);
   });
 
   it('formats optional prices and ignores missing ones', () => {

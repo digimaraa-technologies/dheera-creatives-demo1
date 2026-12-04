@@ -21,7 +21,6 @@ const PNG = Buffer.from(
 );
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
 const WEBP = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBP'), Buffer.alloc(8)]);
-const AVIF = Buffer.concat([Buffer.alloc(4), Buffer.from('ftypavif'), Buffer.alloc(8)]);
 const SVG = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
 const HTML = Buffer.from('<html><body>not an image</body></html>');
 
@@ -99,16 +98,12 @@ describe('Uploads API (e2e)', () => {
     assert.notEqual(second.imageFilename, body.imageFilename);
   });
 
-  it('accepts JPEG, WebP and AVIF signatures', async () => {
+  it('accepts JPEG and WebP signatures', async () => {
     const jpeg = await upload('products', JPEG, 'photo.jpg', 'image/jpeg').expect(201);
-    assert.match(jpeg.body.imageFilename, /\.jpg$/);
+    assert.match(jpeg.body.imagePublicId, /^dheera\/products\/[0-9a-f-]{36}$/);
 
     const webp = await upload('products', WEBP, 'photo.webp', 'image/webp').expect(201);
-    assert.match(webp.body.imageFilename, /\.webp$/);
-
-    const avif = await upload('services', AVIF, 'photo.avif', 'image/avif').expect(201);
-    assert.match(avif.body.imageFilename, /\.avif$/);
-    assert.ok(await exists(storedPath(avif.body.imageUrl)));
+    assert.match(webp.body.imagePublicId, /^dheera\/products\/[0-9a-f-]{36}$/);
   });
 
   it('rejects unsupported MIME types', async () => {
@@ -299,15 +294,18 @@ describe('Uploads API (e2e)', () => {
     }
   });
 
-  it('keeps upload endpoints disabled in production', async () => {
-    const previousNodeEnv = process.env.NODE_ENV;
-    process.env.NODE_ENV = 'production';
+  it('keeps upload endpoints disabled when Cloudinary is not configured', async () => {
+    const keys = ['CLOUDINARY_CLOUD_NAME', 'CLOUDINARY_API_KEY', 'CLOUDINARY_API_SECRET'] as const;
+    const prev = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+    for (const k of keys) delete process.env[k];
     try {
       const response = await upload('products', PNG, 'photo.png', 'image/png').expect(503);
-      assert.match(response.body.message, /Durable image storage is not configured/i);
+      assert.match(response.body.message, /Cloudinary image storage is not configured/i);
     } finally {
-      if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
-      else process.env.NODE_ENV = previousNodeEnv;
+      for (const k of keys) {
+        if (prev[k] === undefined) delete process.env[k];
+        else process.env[k] = prev[k];
+      }
     }
   });
 });

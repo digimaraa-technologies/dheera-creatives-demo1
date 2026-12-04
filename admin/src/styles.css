@@ -1027,6 +1027,50 @@ tbody tr:hover {
   padding-top: 4px;
 }
 
+.image-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.image-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.upload-button.is-disabled {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.upload-progress-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.upload-progress {
+  width: 180px;
+  height: 8px;
+  accent-color: var(--primary);
+}
+
+.upload-feedback {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.upload-feedback.is-success {
+  color: var(--success);
+}
+
+.upload-feedback.is-error {
+  color: var(--danger);
+}
+
 .upload-button {
   position: relative;
   overflow: hidden;

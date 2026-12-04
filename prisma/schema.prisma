@@ -44,6 +44,7 @@ model Product {
   description   String   @db.Text
   category      String   @db.VarChar(80)
   imageUrl      String   @db.VarChar(2048)
+  imagePublicId String?  @db.VarChar(255)
   imageFilename String?  @db.VarChar(255)
   price         Decimal? @db.Decimal(10, 2)
   displayOrder  Int      @default(0)
@@ -63,6 +64,7 @@ model Service {
   description   String   @db.Text
   category      String   @db.VarChar(80)
   imageUrl      String   @db.VarChar(2048)
+  imagePublicId String?  @db.VarChar(255)
   imageFilename String?  @db.VarChar(255)
   price         Decimal? @db.Decimal(10, 2)
   displayOrder  Int      @default(0)

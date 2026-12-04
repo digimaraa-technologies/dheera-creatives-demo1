@@ -94,3 +94,57 @@ export async function apiRequest<T>(
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
 }
+
+export function uploadWithProgress<T>(
+  path: string,
+  formData: FormData,
+  onProgress?: (percent: number) => void,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${API_BASE}${path}`);
+    xhr.withCredentials = true;
+
+    const csrf = readCsrfToken();
+    if (csrf) xhr.setRequestHeader('x-csrf-token', csrf);
+
+    xhr.upload.onprogress = (event) => {
+      if (!onProgress || !event.lengthComputable || event.total <= 0) return;
+      onProgress(Math.min(100, Math.round((event.loaded / event.total) * 100)));
+    };
+
+    xhr.onload = () => {
+      let body: unknown;
+      let message = `Request failed (${xhr.status})`;
+      try {
+        body = xhr.responseText ? JSON.parse(xhr.responseText) : undefined;
+        const payload = body as { message?: string | string[] } | undefined;
+        if (payload && Array.isArray(payload.message)) {
+          message = payload.message.join(', ');
+        } else if (payload && typeof payload.message === 'string') {
+          message = payload.message;
+        }
+      } catch {
+        // Non-JSON error body
+      }
+
+      if (xhr.status === 401) {
+        window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT));
+      }
+
+      if (xhr.status >= 200 && xhr.status < 300) {
+        onProgress?.(100);
+        resolve(body as T);
+        return;
+      }
+
+      reject(new ApiError(message, xhr.status, body));
+    };
+
+    xhr.onerror = () => {
+      reject(new Error('Network error while uploading image.'));
+    };
+
+    xhr.send(formData);
+  });
+}

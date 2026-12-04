@@ -24,6 +24,7 @@ interface CatalogRow {
   description: string;
   category: string;
   imageUrl: string;
+  imagePublicId: string | null;
   imageFilename: string | null;
   price: Prisma.Decimal | null;
   displayOrder: number;
@@ -95,6 +96,7 @@ export class CatalogResourceService {
           description: dto.description,
           category: dto.category,
           imageUrl: dto.imageUrl,
+          imagePublicId: dto.imagePublicId ?? null,
           imageFilename: dto.imageFilename ?? null,
           price: dto.price ?? null,
           displayOrder: dto.displayOrder ?? 0,
@@ -103,9 +105,13 @@ export class CatalogResourceService {
       });
       return toDto(row);
     } catch (error) {
-      // The image was uploaded before this request; cleanup is deferred to the
-      // orphan report if the write failed.
-      this.uploads.deferCleanup(dto.imageUrl);
+      // Clean up the newly uploaded asset if DB persistence failed and nothing
+      // else references it.
+      if (dto.imagePublicId) {
+        await this.uploads.safeCleanupCloudinaryAsset(dto.imagePublicId);
+      } else {
+        this.uploads.deferCleanup(dto.imageUrl);
+      }
       throw this.mapWriteError(error);
     }
   }
@@ -126,7 +132,11 @@ export class CatalogResourceService {
       if (dto.imageFilename === undefined) {
         data.imageFilename = parseLocalImageUrl(dto.imageUrl)?.filename ?? null;
       }
+      if (dto.imagePublicId === undefined && parseLocalImageUrl(dto.imageUrl)) {
+        data.imagePublicId = null;
+      }
     }
+    if (dto.imagePublicId !== undefined) data.imagePublicId = dto.imagePublicId;
     if (dto.imageFilename !== undefined) data.imageFilename = dto.imageFilename;
     if (dto.price !== undefined) data.price = dto.price;
     if (dto.displayOrder !== undefined) data.displayOrder = dto.displayOrder;
@@ -136,15 +146,20 @@ export class CatalogResourceService {
     try {
       updated = await this.delegate.update({ where: { id }, data });
     } catch (error) {
-      // The new file was uploaded before this request; cleanup is deferred if
-      // the write failed.
-      if (dto.imageUrl !== undefined && dto.imageUrl !== existing.imageUrl) {
+      // Never touch the existing image on DB failure; clean up only the new
+      // pending asset if one was uploaded.
+      if (dto.imagePublicId && dto.imagePublicId !== existing.imagePublicId) {
+        await this.uploads.safeCleanupCloudinaryAsset(dto.imagePublicId);
+      } else if (dto.imageUrl !== undefined && dto.imageUrl !== existing.imageUrl) {
         this.uploads.deferCleanup(dto.imageUrl);
       }
       throw this.mapWriteError(error);
     }
 
-    if (updated.imageUrl !== existing.imageUrl) {
+    // Only delete the old asset *after* the database update succeeded.
+    if (existing.imagePublicId && updated.imagePublicId !== existing.imagePublicId) {
+      await this.uploads.safeCleanupCloudinaryAsset(existing.imagePublicId);
+    } else if (updated.imageUrl !== existing.imageUrl) {
       this.uploads.deferCleanup(existing.imageUrl);
     }
 
@@ -158,8 +173,12 @@ export class CatalogResourceService {
     }
 
     await this.delegate.delete({ where: { id } });
-    // Nothing is unlinked automatically; the orphan report lists the file.
-    this.uploads.deferCleanup(existing.imageUrl);
+
+    if (existing.imagePublicId) {
+      await this.uploads.safeCleanupCloudinaryAsset(existing.imagePublicId);
+    } else {
+      this.uploads.deferCleanup(existing.imageUrl);
+    }
 
     return { success: true };
   }
@@ -259,6 +278,7 @@ function toDto(row: CatalogRow): CatalogItemDto {
     description: row.description,
     category: row.category,
     imageUrl: row.imageUrl,
+    imagePublicId: row.imagePublicId,
     imageFilename: row.imageFilename,
     price: row.price === null ? null : Number(row.price),
     displayOrder: row.displayOrder,

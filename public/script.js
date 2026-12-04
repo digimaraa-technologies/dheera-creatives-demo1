@@ -599,7 +599,11 @@
     var client = config.client || {};
     var template = (config.enquiry && config.enquiry.catalogMessage) || '';
     var origin = resolveSiteOrigin(config.website);
-    var imageUrl = item.imageUrl ? (origin ? origin + item.imageUrl : item.imageUrl) : '';
+    var imageUrl = item.imageUrl
+      ? (/^https?:\/\//i.test(item.imageUrl)
+          ? item.imageUrl
+          : (origin ? origin + item.imageUrl : item.imageUrl))
+      : '';
     var pageUrl = origin ? origin + '/#collections' : '';
 
     return catalogCore.buildWhatsAppUrl({
@@ -622,7 +626,16 @@
     if (item.imageUrl) {
       var image = document.createElement('img');
       image.className = 'collection-image';
-      image.setAttribute('src', item.imageUrl);
+      var responsive = catalogCore.cloudinaryResponsiveSet
+        ? catalogCore.cloudinaryResponsiveSet(item.imageUrl)
+        : null;
+      if (responsive) {
+        image.setAttribute('src', responsive.src);
+        image.setAttribute('srcset', responsive.srcset);
+        image.setAttribute('sizes', responsive.sizes);
+      } else {
+        image.setAttribute('src', item.imageUrl);
+      }
       image.setAttribute('alt', item.category ? item.name + ' — ' + item.category : item.name);
       image.setAttribute('width', '720');
       image.setAttribute('height', '540');

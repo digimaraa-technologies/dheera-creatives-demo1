@@ -12,10 +12,11 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  // Only same-origin media the site itself serves: uploaded catalogue images
-  // and the bundled assets. Anything else (javascript:, data:, external hosts)
-  // is rejected before it can reach an <img> tag.
+  // Only same-origin media (/uploads, /assets) or Cloudinary secure URLs under
+  // the dheera folders may reach an <img> tag.
   var IMAGE_PATH_PATTERN = /^\/(uploads|assets)\//;
+  var CLOUDINARY_PATH_PATTERN = /^\/[a-z0-9_-]+\/image\/upload\/(?:v\d+\/)?dheera\/(?:products|services)\//i;
+  var CLOUDINARY_UPLOAD_SPLIT = /^(https:\/\/res\.cloudinary\.com\/[a-z0-9_-]+\/image\/upload\/)(.+)$/i;
   var MAX_IMAGE_URL_LENGTH = 2048;
 
   function safeImageUrl(value, origin) {
@@ -34,11 +35,42 @@
       return '';
     }
 
+    if (
+      url.protocol === 'https:' &&
+      url.hostname.toLowerCase() === 'res.cloudinary.com' &&
+      CLOUDINARY_PATH_PATTERN.test(url.pathname)
+    ) {
+      return 'https://res.cloudinary.com' + url.pathname;
+    }
+
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
     if (url.origin !== base.origin) return '';
     if (!IMAGE_PATH_PATTERN.test(url.pathname)) return '';
 
     return url.pathname + url.search;
+  }
+
+  function cloudinaryResponsiveSet(imageUrl) {
+    if (typeof imageUrl !== 'string') return null;
+    var match = CLOUDINARY_UPLOAD_SPLIT.exec(imageUrl);
+    if (!match) return null;
+
+    var prefix = match[1];
+    var suffix = match[2];
+    if (!/^(?:v\d+\/)?dheera\/(?:products|services)\//i.test(suffix)) return null;
+
+    var widths = [480, 720, 1080];
+    var srcset = widths
+      .map(function (width) {
+        return prefix + 'f_auto,q_auto,c_limit,w_' + width + '/' + suffix + ' ' + width + 'w';
+      })
+      .join(', ');
+
+    return {
+      src: prefix + 'f_auto,q_auto,c_limit,w_720/' + suffix,
+      srcset: srcset,
+      sizes: '(max-width: 768px) 100vw, (max-width: 1100px) 50vw, 33vw'
+    };
   }
 
   function toPrice(value) {
@@ -138,6 +170,7 @@
 
   return {
     safeImageUrl: safeImageUrl,
+    cloudinaryResponsiveSet: cloudinaryResponsiveSet,
     formatPrice: formatPrice,
     normalizeItems: normalizeItems,
     compareItems: compareItems,

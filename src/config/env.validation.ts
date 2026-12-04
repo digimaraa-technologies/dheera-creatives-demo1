@@ -19,6 +19,9 @@ export const envValidationSchema = Joi.object({
   SESSION_IDLE_TTL_MINUTES: Joi.number().integer().min(1).max(720).default(30),
   // Comma-separated list of browser origins allowed to call the API with cookies.
   ADMIN_FRONTEND_ORIGIN: Joi.string().default('http://localhost:5173'),
+  CLOUDINARY_CLOUD_NAME: Joi.string().allow('').optional(),
+  CLOUDINARY_API_KEY: Joi.string().allow('').optional(),
+  CLOUDINARY_API_SECRET: Joi.string().allow('').optional(),
   UPLOAD_DIR: Joi.string().default('uploads'),
   // Network interface to listen on. The default exposes the app on every
   // interface, which is only safe in development; production sets this
