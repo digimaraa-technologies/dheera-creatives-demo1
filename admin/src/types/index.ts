@@ -8,6 +8,24 @@ export interface Admin {
 
 export type CatalogKind = 'products' | 'services';
 
+export interface ProductImage {
+  id: string;
+  imageUrl: string;
+  imagePublicId?: string | null;
+  imageFilename?: string | null;
+  sortOrder: number;
+  isPrimary: boolean;
+}
+
+export interface ProductImageInput {
+  id?: string;
+  imageUrl: string;
+  imagePublicId?: string | null;
+  imageFilename?: string | null;
+  sortOrder?: number;
+  isPrimary?: boolean;
+}
+
 export interface CatalogItem {
   id: string;
   name: string;
@@ -22,6 +40,7 @@ export interface CatalogItem {
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
+  images?: ProductImage[];
 }
 
 export interface Paginated<T> {
@@ -54,6 +73,7 @@ export interface CatalogInput {
   imageUrl: string;
   imagePublicId?: string | null;
   imageFilename?: string | null;
+  images?: ProductImageInput[];
   price?: number | null;
   displayOrder?: number;
   isActive?: boolean;

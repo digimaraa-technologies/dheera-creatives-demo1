@@ -1,4 +1,4 @@
-import { Menu } from 'lucide-react';
+import { ExternalLink, Menu } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
 
 const TITLES: Array<[RegExp, string]> = [
@@ -27,7 +27,18 @@ export function Header({ onMenu }: { onMenu(): void }) {
         <Menu size={20} />
       </button>
       <h1>{title}</h1>
-      <span className="topbar-hint">Cloudinary media · Session protected</span>
+      <div className="topbar-actions">
+        <a
+          href="https://dheera.digimaraa.in/"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="btn btn-ghost btn-sm topbar-site-link"
+        >
+          <span>View Live Website</span>
+          <ExternalLink size={15} aria-hidden="true" />
+        </a>
+        <span className="topbar-hint">Cloudinary media · Session protected</span>
+      </div>
     </header>
   );
 }

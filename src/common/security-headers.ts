@@ -35,7 +35,12 @@ const ADMIN_CSP = [
 const NON_DOCUMENT_CSP = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'";
 
 function isDocumentPath(path: string): boolean {
-  return path === '/' || path === '/index.html';
+  return (
+    path === '/' ||
+    path === '/index.html' ||
+    path === '/products' ||
+    path.startsWith('/products/')
+  );
 }
 
 /**
@@ -70,7 +75,12 @@ export function securityHeaders(isProduction: boolean): RequestHandler {
     // Authenticated admin data and public catalogue data must never be reused
     // from a browser or intermediary cache: deactivation takes effect at once
     // and admin responses never leak between sessions.
-    if (request.path === '/api' || request.path.startsWith('/api/')) {
+    if (
+      request.path === '/api' ||
+      request.path.startsWith('/api/') ||
+      request.path === '/products' ||
+      request.path.startsWith('/products/')
+    ) {
       response.setHeader('Cache-Control', 'no-store');
     }
 

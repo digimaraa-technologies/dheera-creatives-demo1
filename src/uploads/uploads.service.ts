@@ -84,11 +84,18 @@ export class UploadsService {
   }
 
   private async isPublicIdReferenced(imagePublicId: string): Promise<boolean> {
-    const [productCount, serviceCount] = await Promise.all([
+    const productImageModel = (
+      this.prisma as unknown as {
+        productImage?: { count(args: Record<string, unknown>): Promise<number> };
+      }
+    ).productImage;
+
+    const [productCount, productImageCount, serviceCount] = await Promise.all([
       this.prisma.product.count({ where: { imagePublicId } }),
+      productImageModel ? productImageModel.count({ where: { imagePublicId } }) : Promise.resolve(0),
       this.prisma.service.count({ where: { imagePublicId } }),
     ]);
-    return productCount + serviceCount > 0;
+    return productCount + productImageCount + serviceCount > 0;
   }
 
   /**
@@ -153,12 +160,22 @@ export class UploadsService {
    * service references. Deletes nothing.
    */
   async findOrphanUploads(): Promise<OrphanUploadReport> {
-    const [products, services] = await Promise.all([
+    const productImageModel = (
+      this.prisma as unknown as {
+        productImage?: { findMany(args: Record<string, unknown>): Promise<Array<{ imageUrl: string }>> };
+      }
+    ).productImage;
+
+    const [products, productImages, services] = await Promise.all([
       this.prisma.product.findMany({ select: { imageUrl: true } }),
+      productImageModel
+        ? productImageModel.findMany({ select: { imageUrl: true } })
+        : Promise.resolve([]),
       this.prisma.service.findMany({ select: { imageUrl: true } }),
     ]);
     const referencedUrls = new Set([
       ...products.map((row) => row.imageUrl),
+      ...productImages.map((row) => row.imageUrl),
       ...services.map((row) => row.imageUrl),
     ]);
 

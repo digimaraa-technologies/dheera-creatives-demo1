@@ -15,6 +15,7 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import {
+  Eye,
   GripVertical,
   Pencil,
   Plus,
@@ -50,6 +51,14 @@ import type {
 
 const PAGE_SIZE = 10;
 const REORDER_PAGE_SIZE = 500;
+
+function publicProductUrl(slug: string): string {
+  const path = `/products/${encodeURIComponent(slug)}`;
+  if (import.meta.env.DEV && typeof window !== 'undefined' && window.location.port === '5173') {
+    return `http://localhost:3000${path}`;
+  }
+  return path;
+}
 
 const INITIAL_QUERY: CatalogQuery = {
   page: 1,
@@ -445,6 +454,22 @@ export function CatalogListPage({ kind }: { kind: CatalogKind }) {
                         </td>
                         <td>
                           <div className="row-actions">
+                            {kind === 'products' && (
+                              <a
+                                href={publicProductUrl(item.slug)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="icon-btn"
+                                aria-label={`View ${item.name}`}
+                                title={
+                                  item.isActive
+                                    ? 'View public page'
+                                    : 'View public page (currently hidden)'
+                                }
+                              >
+                                <Eye size={16} />
+                              </a>
+                            )}
                             <Link
                               to={`/${kind}/${item.id}/edit`}
                               className="icon-btn"

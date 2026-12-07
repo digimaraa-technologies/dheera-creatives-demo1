@@ -6,6 +6,7 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  IsUUID,
   Length,
   Matches,
   Max,
@@ -19,6 +20,64 @@ import {
 } from './image-url';
 
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+export interface ProductImageDto {
+  id: string;
+  imageUrl: string;
+  imagePublicId: string | null;
+  imageFilename: string | null;
+  sortOrder: number;
+  isPrimary: boolean;
+}
+
+export interface PublicProductImageDto {
+  id: string;
+  imageUrl: string;
+  sortOrder: number;
+  isPrimary: boolean;
+}
+
+export class CatalogImageInputDto {
+  @IsOptional()
+  @IsUUID()
+  id?: string;
+
+  @IsString()
+  @MaxLength(2048)
+  @Matches(CATALOG_IMAGE_URL, {
+    message:
+      'imageUrl must be a Cloudinary dheera/products or dheera/services URL (or legacy /uploads/ path)',
+  })
+  imageUrl!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  @Matches(CLOUDINARY_PUBLIC_ID, {
+    message:
+      'imagePublicId must be a valid dheera/products or dheera/services asset ID',
+  })
+  imagePublicId?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  @Matches(UPLOAD_IMAGE_FILENAME, {
+    message: 'imageFilename must be the UUID file name of an uploaded image',
+  })
+  imageFilename?: string | null;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(1000)
+  sortOrder?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  isPrimary?: boolean;
+}
 
 export interface CatalogItemDto {
   id: string;
@@ -34,6 +93,28 @@ export interface CatalogItemDto {
   isActive: boolean;
   createdAt: Date;
   updatedAt: Date;
+  images?: ProductImageDto[];
+}
+
+export interface PublicCatalogItemDto {
+  id: string;
+  name: string;
+  slug: string;
+  description: string;
+  category: string;
+  imageUrl: string;
+  price: number | null;
+  displayOrder: number;
+  isActive: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+  images?: PublicProductImageDto[];
+}
+
+export interface PublicProductDetailDto extends PublicCatalogItemDto {
+  images: PublicProductImageDto[];
+  relatedProducts: PublicCatalogItemDto[];
+  relatedTotal: number;
 }
 
 export class CreateCatalogItemDto {

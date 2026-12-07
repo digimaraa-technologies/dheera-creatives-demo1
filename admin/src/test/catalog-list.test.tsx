@@ -141,4 +141,28 @@ describe('catalogue list', () => {
     expect(remove).toHaveBeenCalledWith('products', 'product-1');
     expect(await screen.findByText('No products found')).toBeInTheDocument();
   });
+
+  it('renders a View public page link next to Edit for products, opening in a new tab', async () => {
+    list.mockResolvedValue(page([PRODUCT]));
+    renderList();
+
+    const viewLink = await screen.findByRole('link', { name: 'View Silk Aari Blouse' });
+    expect(viewLink).toHaveAttribute('href', '/products/silk-aari-blouse');
+    expect(viewLink).toHaveAttribute('target', '_blank');
+    expect(viewLink).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+
+  it('does not render a product View link on the services list', async () => {
+    list.mockResolvedValue(page([{ ...PRODUCT, id: 'service-1', name: 'Custom Stitching', slug: 'custom-stitching' }]));
+    render(
+      <MemoryRouter>
+        <ToastProvider>
+          <CatalogListPage kind="services" />
+        </ToastProvider>
+      </MemoryRouter>,
+    );
+
+    await screen.findByText('Custom Stitching');
+    expect(screen.queryByRole('link', { name: 'View Custom Stitching' })).not.toBeInTheDocument();
+  });
 });

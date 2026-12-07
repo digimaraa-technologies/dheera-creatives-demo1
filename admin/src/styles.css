@@ -278,8 +278,18 @@ textarea {
   font-weight: 600;
 }
 
-.topbar-hint {
+.topbar-actions {
   margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.topbar-site-link {
+  text-decoration: none;
+}
+
+.topbar-hint {
   font-size: 12px;
   color: var(--muted);
 }
@@ -919,6 +929,32 @@ tbody tr:hover {
   font-weight: 700;
 }
 
+.field-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.field-badge {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  padding: 3px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.field-badge.is-required {
+  color: var(--primary-dark);
+  background: rgba(31, 111, 92, 0.12);
+}
+
+.field-badge.is-optional {
+  color: var(--muted);
+  background: var(--surface-muted);
+}
+
 .field input,
 .field textarea,
 .field select {
@@ -1081,6 +1117,91 @@ tbody tr:hover {
   inset: 0;
   opacity: 0;
   cursor: pointer;
+}
+
+.product-images-manager {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.product-images-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+
+.product-images-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 14px;
+}
+
+.product-image-card {
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.product-image-card.is-primary {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px rgba(31, 111, 92, 0.14);
+}
+
+.product-image-thumb {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  background: var(--surface-muted);
+  overflow: hidden;
+}
+
+.product-image-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.product-image-order {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(17, 24, 39, 0.72);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.product-image-primary-badge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.product-image-meta {
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.product-image-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
 }
 
 /* ---------- alerts / toasts ---------- */

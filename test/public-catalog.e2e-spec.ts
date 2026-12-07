@@ -11,6 +11,7 @@ interface CatalogItem {
   type: 'product' | 'service';
   id: string;
   name: string;
+  slug: string;
   description: string;
   category: string;
   imageUrl: string;
@@ -28,7 +29,21 @@ interface CatalogCore {
   safeImageUrl(value: unknown, origin?: string): string;
   cloudinaryResponsiveSet(
     value: unknown,
+    sizes?: string,
   ): { src: string; srcset: string; sizes: string } | null;
+  cloudinaryThumbnailUrl(value: unknown): string;
+  normalizeProductImages(
+    rawImages: unknown,
+    fallbackUrl?: string,
+    origin?: string,
+  ): Array<{ id: string; imageUrl: string; sortOrder: number; isPrimary: boolean }>;
+  parseCategories(category: unknown): string[];
+  productDetailPath(slug: unknown): string;
+  buildProductWhatsAppUrl(options: {
+    whatsapp?: unknown;
+    name?: string;
+    productUrl?: string;
+  }): string;
   formatPrice(value: unknown): string;
   normalizeItems(items: unknown, type: string, origin?: string): CatalogItem[];
   compareItems(a: CatalogItem, b: CatalogItem): number;
@@ -188,6 +203,93 @@ describe('Public catalogue helpers', () => {
     const message = decodeURIComponent(url.split('text=')[1]);
     assert.equal(message, 'Enquire about Silk & Gold "Blouse": http://localhost:3000/uploads/products/a.png');
     assert.equal(core.buildWhatsAppUrl({ whatsapp: '' }), '');
+  });
+
+  it('builds product detail paths and exact product WhatsApp enquiry URLs without exposing raw image URLs', () => {
+    assert.equal(core.productDetailPath('silk-aari-blouse'), '/products/silk-aari-blouse');
+    assert.equal(core.productDetailPath('  bridal blouse  '), '/products/bridal%20blouse');
+    assert.equal(core.productDetailPath(''), '');
+
+    const normalized = core.normalizeItems(
+      [
+        {
+          id: 'p-1',
+          name: 'Bridal Aari Blouse',
+          slug: 'bridal-aari-blouse',
+          description: 'Intricate bridal embroidery',
+          category: 'Blouses',
+          imageUrl:
+            'https://res.cloudinary.com/dheera-cloud/image/upload/v1/dheera/products/bridal.jpg',
+          price: 4500,
+          displayOrder: 1,
+        },
+      ],
+      'product',
+      ORIGIN,
+    );
+    assert.equal(normalized[0].slug, 'bridal-aari-blouse');
+
+    const waUrl = core.buildProductWhatsAppUrl({
+      whatsapp: '+91 72002 51560',
+      name: 'Bridal Aari Blouse',
+      productUrl: 'https://dheera.digimaraa.in/products/bridal-aari-blouse',
+    });
+    assert.ok(waUrl.startsWith('https://wa.me/917200251560?text='));
+    const decoded = decodeURIComponent(waUrl.split('text=')[1]);
+    assert.equal(
+      decoded,
+      'Hi Dheera Creatives! I would like to enquire about Bridal Aari Blouse from your website:\n\nhttps://dheera.digimaraa.in/products/bridal-aari-blouse',
+    );
+    assert.equal(decoded.includes('res.cloudinary.com'), false);
+    assert.equal(
+      core.buildProductWhatsAppUrl({
+        whatsapp: '',
+        name: 'Bridal Aari Blouse',
+        productUrl: 'https://dheera.digimaraa.in/products/bridal-aari-blouse',
+      }),
+      '',
+    );
+  });
+
+  it('generates Cloudinary thumbnail URLs, parses categories, and normalizes multi-image galleries', () => {
+    const thumb = core.cloudinaryThumbnailUrl(
+      'https://res.cloudinary.com/dheera-cloud/image/upload/v1/dheera/products/photo.webp',
+    );
+    assert.equal(
+      thumb,
+      'https://res.cloudinary.com/dheera-cloud/image/upload/f_auto,q_auto,c_fill,g_auto,w_240,h_180/v1/dheera/products/photo.webp',
+    );
+    assert.deepEqual(core.parseCategories('Bridal, Silk Blouses; bridal'), ['bridal', 'silk blouses']);
+
+    const gallery = core.normalizeProductImages(
+      [
+        { id: '2', imageUrl: 'https://evil.example/bad.png', sortOrder: 0, isPrimary: false },
+        {
+          id: '3',
+          imageUrl: 'https://res.cloudinary.com/dheera-cloud/image/upload/v1/dheera/products/b.png',
+          sortOrder: 2,
+          isPrimary: true,
+        },
+        {
+          id: '1',
+          imageUrl: 'https://res.cloudinary.com/dheera-cloud/image/upload/v1/dheera/products/a.png',
+          sortOrder: 1,
+          isPrimary: false,
+        },
+        {
+          id: 'dup',
+          imageUrl: 'https://res.cloudinary.com/dheera-cloud/image/upload/v1/dheera/products/a.png',
+          sortOrder: 3,
+          isPrimary: false,
+        },
+      ],
+      undefined,
+      ORIGIN,
+    );
+    assert.equal(gallery.length, 2);
+    assert.equal(gallery[0].id, '1');
+    assert.equal(gallery[1].id, '3');
+    assert.equal(gallery[1].isPrimary, true);
   });
 });
 

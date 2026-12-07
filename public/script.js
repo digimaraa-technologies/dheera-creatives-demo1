@@ -597,8 +597,19 @@
     if (!config || !catalogCore) return '';
 
     var client = config.client || {};
-    var template = (config.enquiry && config.enquiry.catalogMessage) || '';
     var origin = resolveSiteOrigin(config.website);
+
+    if (item.type === 'product' && item.slug && catalogCore.productDetailPath && catalogCore.buildProductWhatsAppUrl) {
+      var detailPath = catalogCore.productDetailPath(item.slug);
+      var productUrl = origin ? origin + detailPath : detailPath;
+      return catalogCore.buildProductWhatsAppUrl({
+        whatsapp: client.whatsapp,
+        name: item.name,
+        productUrl: productUrl
+      });
+    }
+
+    var template = (config.enquiry && config.enquiry.catalogMessage) || '';
     var imageUrl = item.imageUrl
       ? (/^https?:\/\//i.test(item.imageUrl)
           ? item.imageUrl
@@ -619,6 +630,11 @@
     article.className = 'collection-card is-visible';
     article.setAttribute('data-catalog-type', item.type);
     if (item.id) article.setAttribute('data-catalog-id', item.id);
+
+    var detailPath =
+      item.type === 'product' && item.slug && catalogCore.productDetailPath
+        ? catalogCore.productDetailPath(item.slug)
+        : '';
 
     var wrapper = document.createElement('div');
     wrapper.className = 'collection-image-wrapper';
@@ -645,7 +661,16 @@
         if (image.parentNode) image.parentNode.removeChild(image);
         wrapper.classList.add('is-placeholder');
       });
-      wrapper.appendChild(image);
+      if (detailPath) {
+        var imageLink = document.createElement('a');
+        imageLink.className = 'collection-image-link';
+        imageLink.setAttribute('href', detailPath);
+        imageLink.setAttribute('aria-label', 'View ' + item.name);
+        imageLink.appendChild(image);
+        wrapper.appendChild(imageLink);
+      } else {
+        wrapper.appendChild(image);
+      }
     } else {
       wrapper.classList.add('is-placeholder');
     }
@@ -655,7 +680,15 @@
 
     var title = document.createElement('h3');
     title.className = 'collection-title';
-    title.textContent = item.name;
+    if (detailPath) {
+      var titleLink = document.createElement('a');
+      titleLink.className = 'collection-title-link';
+      titleLink.setAttribute('href', detailPath);
+      titleLink.textContent = item.name;
+      title.appendChild(titleLink);
+    } else {
+      title.textContent = item.name;
+    }
     content.appendChild(title);
 
     if (item.description) {
@@ -682,12 +715,27 @@
       link.setAttribute('href', enquiryUrl);
       link.setAttribute('target', '_blank');
       link.setAttribute('rel', 'noopener noreferrer');
-      link.textContent = 'Enquire on WhatsApp';
+      link.textContent = detailPath ? 'Enquiry via WhatsApp' : 'Enquire on WhatsApp';
     } else {
-      link.setAttribute('href', '#contact');
-      link.textContent = 'Enquire About This Design';
+      link.setAttribute('href', detailPath || '#contact');
+      link.textContent = detailPath ? 'View Product' : 'Enquire About This Design';
     }
-    content.appendChild(link);
+
+    if (detailPath && enquiryUrl) {
+      var actions = document.createElement('div');
+      actions.className = 'collection-actions';
+
+      var viewLink = document.createElement('a');
+      viewLink.className = 'collection-link collection-view-link';
+      viewLink.setAttribute('href', detailPath);
+      viewLink.textContent = 'View Details';
+
+      actions.appendChild(viewLink);
+      actions.appendChild(link);
+      content.appendChild(actions);
+    } else {
+      content.appendChild(link);
+    }
 
     article.appendChild(wrapper);
     article.appendChild(content);
@@ -747,6 +795,39 @@
         renderCatalogEmpty(grid);
         return;
       }
+
+      var activeCategory = '';
+      if (typeof window.URLSearchParams === 'function' && window.location && window.location.search) {
+        activeCategory = (new URLSearchParams(window.location.search).get('category') || '').trim();
+      }
+      if (activeCategory && catalogCore.parseCategories) {
+        var targetToken = activeCategory.toLowerCase();
+        var filtered = outcome.items.filter(function (item) {
+          return catalogCore.parseCategories(item.category).indexOf(targetToken) !== -1;
+        });
+        if (filtered.length > 0) {
+          outcome = {
+            mode: 'render',
+            items: filtered,
+            useFallback: false
+          };
+          var existingNote = document.getElementById('collectionsFilterNote');
+          if (!existingNote && grid.parentNode) {
+            var note = document.createElement('p');
+            note.id = 'collectionsFilterNote';
+            note.className = 'catalog-filter-note';
+            var label = document.createElement('span');
+            label.textContent = 'Showing category: ' + activeCategory + ' ';
+            var reset = document.createElement('a');
+            reset.href = '/#collections';
+            reset.textContent = 'View all creations';
+            note.appendChild(label);
+            note.appendChild(reset);
+            grid.parentNode.insertBefore(note, grid);
+          }
+        }
+      }
+
       renderCatalog(grid, outcome, fallbackCards);
     }).catch(function () {
       // Never surface backend details; the static cards are already visible.
@@ -948,18 +1029,23 @@
       return '<span class="footer-logo-text">' + escapeHtml(client.name) + '</span>';
     }
 
+    var resolvedLogo = logoPath.charAt(0) === '/' ? logoPath : '/' + logoPath;
+
     // width/height mirror the actual file (assets/logo/secondary-stacked-trimmed.jpg)
     // so the browser reserves the correct box before the image loads. Update both
     // if the footer logo is replaced.
     return '<span class="logo-plate logo-plate-footer">' +
-      '<img src="' + escapeHtml(logoPath) + '" alt="' + escapeHtml(client.name) + '" width="480" height="309" loading="lazy" decoding="async">' +
+      '<img src="' + escapeHtml(resolvedLogo) + '" alt="' + escapeHtml(client.name) + '" width="480" height="309" loading="lazy" decoding="async">' +
       '</span>';
   }
 
   function footerColumn(heading, links) {
+    var isRoot = !window.location || window.location.pathname === '/' || window.location.pathname === '/index.html';
     var html = '<div class="footer-column"><h3 class="footer-heading">' + escapeHtml(heading) + '</h3><ul class="footer-list">';
     links.forEach(function (pair) {
-      html += '<li><a href="' + escapeHtml(pair[1]) + '">' + escapeHtml(pair[0]) + '</a></li>';
+      var href = pair[1];
+      if (!isRoot && href.charAt(0) === '#') href = '/' + href;
+      html += '<li><a href="' + escapeHtml(href) + '">' + escapeHtml(pair[0]) + '</a></li>';
     });
     html += '</ul></div>';
     return html;

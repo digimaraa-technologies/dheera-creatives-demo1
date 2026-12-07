@@ -50,7 +50,7 @@
     return url.pathname + url.search;
   }
 
-  function cloudinaryResponsiveSet(imageUrl) {
+  function cloudinaryResponsiveSet(imageUrl, sizes, defaultWidth) {
     if (typeof imageUrl !== 'string') return null;
     var match = CLOUDINARY_UPLOAD_SPLIT.exec(imageUrl);
     if (!match) return null;
@@ -66,11 +66,79 @@
       })
       .join(', ');
 
+    var widthValue = typeof defaultWidth === 'number' && defaultWidth > 0 ? defaultWidth : 720;
     return {
-      src: prefix + 'f_auto,q_auto,c_limit,w_720/' + suffix,
+      src: prefix + 'f_auto,q_auto,c_limit,w_' + widthValue + '/' + suffix,
       srcset: srcset,
-      sizes: '(max-width: 768px) 100vw, (max-width: 1100px) 50vw, 33vw'
+      sizes: sizes || '(max-width: 768px) 100vw, (max-width: 1100px) 50vw, 33vw'
     };
+  }
+
+  function cloudinaryThumbnailUrl(imageUrl) {
+    if (typeof imageUrl !== 'string') return '';
+    var match = CLOUDINARY_UPLOAD_SPLIT.exec(imageUrl);
+    if (!match) return imageUrl;
+
+    var prefix = match[1];
+    var suffix = match[2];
+    if (!/^(?:v\d+\/)?dheera\/(?:products|services)\//i.test(suffix)) return imageUrl;
+    return prefix + 'f_auto,q_auto,c_fill,g_auto,w_240,h_180/' + suffix;
+  }
+
+  function parseCategories(category) {
+    if (typeof category !== 'string') return [];
+    var seen = Object.create(null);
+    var result = [];
+    category.split(/[,;|]+/).forEach(function (part) {
+      var token = part.trim().toLowerCase();
+      if (token && !seen[token]) {
+        seen[token] = true;
+        result.push(token);
+      }
+    });
+    return result;
+  }
+
+  function normalizeProductImages(rawImages, fallbackUrl, origin) {
+    var source = Array.isArray(rawImages) && rawImages.length ? rawImages.slice() : [];
+    source.sort(function (a, b) {
+      var orderA = a && typeof a.sortOrder === 'number' ? a.sortOrder : 0;
+      var orderB = b && typeof b.sortOrder === 'number' ? b.sortOrder : 0;
+      return orderA - orderB;
+    });
+
+    var seen = Object.create(null);
+    var cleaned = [];
+    source.forEach(function (img, idx) {
+      if (!img) return;
+      var url = safeImageUrl(img.imageUrl, origin);
+      if (!url || seen[url]) return;
+      seen[url] = true;
+      cleaned.push({
+        id: img.id == null ? 'img-' + idx : String(img.id),
+        imageUrl: url,
+        sortOrder: idx,
+        isPrimary: Boolean(img.isPrimary)
+      });
+    });
+
+    if (!cleaned.length && fallbackUrl) {
+      var safeFallback = safeImageUrl(fallbackUrl, origin);
+      if (safeFallback) {
+        cleaned.push({
+          id: 'primary',
+          imageUrl: safeFallback,
+          sortOrder: 0,
+          isPrimary: true
+        });
+      }
+    }
+
+    if (cleaned.length && !cleaned.some(function (img) { return img.isPrimary; })) {
+      cleaned[0].isPrimary = true;
+    }
+
+    return cleaned;
   }
 
   function toPrice(value) {
@@ -103,6 +171,7 @@
       result.push({
         type: kind,
         id: item.id == null ? '' : String(item.id),
+        slug: typeof item.slug === 'string' ? item.slug.trim() : '',
         name: name,
         description: typeof item.description === 'string' ? item.description.trim() : '',
         category: typeof item.category === 'string' ? item.category.trim() : '',
@@ -152,6 +221,27 @@
     return { mode: useFallback ? 'fallback' : 'empty', items: items, useFallback: false };
   }
 
+  function productDetailPath(slug) {
+    var clean = typeof slug === 'string' ? slug.trim() : '';
+    return clean ? '/products/' + encodeURIComponent(clean) : '';
+  }
+
+  function buildProductWhatsAppUrl(options) {
+    var opts = options || {};
+    var digits = String(opts.whatsapp == null ? '' : opts.whatsapp).replace(/[^\d]/g, '');
+    if (!digits) return '';
+
+    var name = String(opts.name == null ? '' : opts.name).trim();
+    var productUrl = String(opts.productUrl == null ? '' : opts.productUrl).trim();
+    var message =
+      'Hi Dheera Creatives! I would like to enquire about ' +
+      name +
+      ' from your website:\n\n' +
+      productUrl;
+
+    return 'https://wa.me/' + digits + '?text=' + encodeURIComponent(message);
+  }
+
   function buildWhatsAppUrl(options) {
     var opts = options || {};
     var digits = String(opts.whatsapp == null ? '' : opts.whatsapp).replace(/[^\d]/g, '');
@@ -171,6 +261,11 @@
   return {
     safeImageUrl: safeImageUrl,
     cloudinaryResponsiveSet: cloudinaryResponsiveSet,
+    cloudinaryThumbnailUrl: cloudinaryThumbnailUrl,
+    normalizeProductImages: normalizeProductImages,
+    parseCategories: parseCategories,
+    productDetailPath: productDetailPath,
+    buildProductWhatsAppUrl: buildProductWhatsAppUrl,
     formatPrice: formatPrice,
     normalizeItems: normalizeItems,
     compareItems: compareItems,

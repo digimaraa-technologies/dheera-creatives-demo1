@@ -10,6 +10,11 @@ import {
   type UploadStatus,
 } from '../components/ImageUploader';
 import { LoadingSpinner } from '../components/LoadingSpinner';
+import {
+  MAX_PRODUCT_IMAGES,
+  ProductImagesManager,
+  type ManagedProductImage,
+} from '../components/ProductImagesManager';
 import { useToast } from '../hooks/useToast';
 import { slugify } from '../lib/format';
 import type { CatalogInput, CatalogKind } from '../types';
@@ -53,6 +58,7 @@ export function CatalogFormPage({ kind }: { kind: CatalogKind }) {
   const [preview, setPreview] = useState<string | null>(null);
   const [selectedImage, setSelectedImage] = useState<SelectedImageState | null>(null);
   const [pendingPublicId, setPendingPublicId] = useState<string | null>(null);
+  const [productImages, setProductImages] = useState<ManagedProductImage[]>([]);
   const [uploadsEnabled, setUploadsEnabled] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
@@ -60,6 +66,7 @@ export function CatalogFormPage({ kind }: { kind: CatalogKind }) {
   const [uploadMessage, setUploadMessage] = useState<string | null>(null);
 
   const objectUrlRef = useRef<string | null>(null);
+  const unsavedPublicIdsRef = useRef<Set<string>>(new Set());
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -110,6 +117,38 @@ export function CatalogFormPage({ kind }: { kind: CatalogKind }) {
           imageFilename: item.imageFilename ?? null,
         });
         setPreview(assetUrl(item.imageUrl));
+        if (kind === 'products') {
+          const initialGallery =
+            Array.isArray(item.images) && item.images.length > 0
+              ? [...item.images]
+                  .sort((a, b) => a.sortOrder - b.sortOrder)
+                  .map((img, idx) => ({
+                    key: img.id || `persisted-${idx}`,
+                    id: img.id,
+                    imageUrl: img.imageUrl,
+                    imagePublicId: img.imagePublicId ?? null,
+                    imageFilename: img.imageFilename ?? null,
+                    isPrimary: Boolean(img.isPrimary),
+                    isPersisted: true,
+                  }))
+              : item.imageUrl
+                ? [
+                    {
+                      key: item.id,
+                      id: item.id,
+                      imageUrl: item.imageUrl,
+                      imagePublicId: item.imagePublicId ?? null,
+                      imageFilename: item.imageFilename ?? null,
+                      isPrimary: true,
+                      isPersisted: true,
+                    },
+                  ]
+                : [];
+          if (initialGallery.length > 0 && !initialGallery.some((img) => img.isPrimary)) {
+            initialGallery[0].isPrimary = true;
+          }
+          setProductImages(initialGallery);
+        }
       })
       .catch((err: unknown) => {
         if (active) {
@@ -137,6 +176,226 @@ export function CatalogFormPage({ kind }: { kind: CatalogKind }) {
   function onNameChange(value: string) {
     setName(value);
     if (!slugEdited) setSlug(slugify(value));
+  }
+
+  function validateImageFile(selected: File): string | null {
+    if (!ACCEPTED_IMAGE_TYPES.includes(selected.type)) {
+      return 'Use a JPG, JPEG, PNG or WebP image.';
+    }
+    if (selected.size > MAX_IMAGE_BYTES) {
+      return 'Images must be 5 MB or smaller.';
+    }
+    return null;
+  }
+
+  async function onAddProductFiles(files: File[]) {
+    if (productImages.length + files.length > MAX_PRODUCT_IMAGES) {
+      setFieldErrors((current) => ({
+        ...current,
+        image: `A product can have at most ${MAX_PRODUCT_IMAGES} images.`,
+      }));
+      return;
+    }
+
+    for (const candidate of files) {
+      const validationError = validateImageFile(candidate);
+      if (validationError) {
+        setFieldErrors((current) => ({ ...current, image: validationError }));
+        return;
+      }
+    }
+
+    setFieldErrors((current) => {
+      const { image: _image, ...rest } = current;
+      return rest;
+    });
+
+    setUploading(true);
+    setUploadProgress(0);
+    setUploadStatus('uploading');
+    setUploadMessage(null);
+
+    try {
+      const uploadedItems: ManagedProductImage[] = [];
+      for (let i = 0; i < files.length; i += 1) {
+        const candidate = files[i];
+        const uploaded = await catalogApi.upload('products', candidate, (percent) => {
+          if (!mountedRef.current) return;
+          const totalPercent = Math.round(((i + percent / 100) / files.length) * 100);
+          setUploadProgress(totalPercent);
+        });
+        if (!mountedRef.current) return;
+
+        unsavedPublicIdsRef.current.add(uploaded.imagePublicId);
+        uploadedItems.push({
+          key: uploaded.imagePublicId || `${Date.now()}-${i}-${candidate.name}`,
+          imageUrl: uploaded.imageUrl,
+          imagePublicId: uploaded.imagePublicId,
+          imageFilename: uploaded.imageFilename ?? null,
+          fileName: candidate.name,
+          isPrimary: false,
+          isPersisted: false,
+        });
+      }
+
+      setProductImages((prev) => {
+        const hasPrimary = prev.some((img) => img.isPrimary);
+        const existingKeys = new Set(prev.map((img) => img.imagePublicId ?? img.imageUrl));
+        const filteredNew = uploadedItems.filter(
+          (img) => !existingKeys.has(img.imagePublicId ?? img.imageUrl),
+        );
+        const combined = [...prev, ...filteredNew];
+        if (!hasPrimary && combined.length > 0) {
+          combined[0] = { ...combined[0], isPrimary: true };
+        }
+        return combined;
+      });
+      setUploadProgress(100);
+      setUploadStatus('success');
+      setUploadMessage(
+        files.length === 1
+          ? 'Image uploaded successfully.'
+          : `Uploaded ${files.length} images successfully.`,
+      );
+    } catch (err) {
+      if (!mountedRef.current) return;
+      setUploadProgress(null);
+      setUploadStatus('error');
+
+      if (err instanceof ApiError && err.status === 503) {
+        setUploadsEnabled(false);
+        setUploadMessage(
+          'Cloudinary image storage is not configured. Uploads are currently unavailable.',
+        );
+      } else {
+        setUploadMessage(
+          err instanceof Error ? err.message : 'Image upload failed. Please try again.',
+        );
+      }
+    } finally {
+      if (mountedRef.current) setUploading(false);
+    }
+  }
+
+  async function onReplaceProductFile(targetKey: string, candidate: File) {
+    const validationError = validateImageFile(candidate);
+    if (validationError) {
+      setFieldErrors((current) => ({ ...current, image: validationError }));
+      return;
+    }
+
+    setFieldErrors((current) => {
+      const { image: _image, ...rest } = current;
+      return rest;
+    });
+
+    setUploading(true);
+    setUploadProgress(0);
+    setUploadStatus('uploading');
+    setUploadMessage(null);
+
+    try {
+      const uploaded = await catalogApi.upload('products', candidate, (percent) => {
+        if (mountedRef.current) setUploadProgress(percent);
+      });
+      if (!mountedRef.current) return;
+
+      const previousItem = productImages.find((item) => item.key === targetKey);
+      const oldUnsavedPublicId =
+        previousItem?.imagePublicId &&
+        unsavedPublicIdsRef.current.has(previousItem.imagePublicId) &&
+        previousItem.imagePublicId !== uploaded.imagePublicId
+          ? previousItem.imagePublicId
+          : null;
+
+      unsavedPublicIdsRef.current.add(uploaded.imagePublicId);
+
+      setProductImages((prev) =>
+        prev.map((item) =>
+          item.key === targetKey
+            ? {
+                key: uploaded.imagePublicId || `${Date.now()}-${candidate.name}`,
+                imageUrl: uploaded.imageUrl,
+                imagePublicId: uploaded.imagePublicId,
+                imageFilename: uploaded.imageFilename ?? null,
+                fileName: candidate.name,
+                isPrimary: item.isPrimary,
+                isPersisted: false,
+              }
+            : item,
+        ),
+      );
+
+      if (oldUnsavedPublicId) {
+        unsavedPublicIdsRef.current.delete(oldUnsavedPublicId);
+        void catalogApi.deleteUpload?.('products', oldUnsavedPublicId).catch(() => undefined);
+      }
+
+      setUploadProgress(100);
+      setUploadStatus('success');
+      setUploadMessage('Image uploaded successfully.');
+    } catch (err) {
+      if (!mountedRef.current) return;
+      setUploadProgress(null);
+      setUploadStatus('error');
+
+      if (err instanceof ApiError && err.status === 503) {
+        setUploadsEnabled(false);
+        setUploadMessage(
+          'Cloudinary image storage is not configured. Uploads are currently unavailable.',
+        );
+      } else {
+        setUploadMessage(
+          err instanceof Error ? err.message : 'Image upload failed. Please try again.',
+        );
+      }
+    } finally {
+      if (mountedRef.current) setUploading(false);
+    }
+  }
+
+  function onSetPrimaryProductImage(targetKey: string) {
+    setProductImages((prev) =>
+      prev.map((item) => ({
+        ...item,
+        isPrimary: item.key === targetKey,
+      })),
+    );
+  }
+
+  function onMoveProductImage(targetKey: string, direction: -1 | 1) {
+    setProductImages((prev) => {
+      const index = prev.findIndex((item) => item.key === targetKey);
+      const nextIndex = index + direction;
+      if (index < 0 || nextIndex < 0 || nextIndex >= prev.length) return prev;
+      const copy = [...prev];
+      const [moved] = copy.splice(index, 1);
+      copy.splice(nextIndex, 0, moved);
+      return copy;
+    });
+  }
+
+  function onRemoveProductImage(targetKey: string) {
+    const removed = productImages.find((item) => item.key === targetKey);
+    if (!removed) return;
+
+    if (removed.imagePublicId && unsavedPublicIdsRef.current.has(removed.imagePublicId)) {
+      const toDelete = removed.imagePublicId;
+      unsavedPublicIdsRef.current.delete(toDelete);
+      void catalogApi.deleteUpload?.('products', toDelete).catch(() => undefined);
+    }
+
+    const next = productImages.filter((item) => item.key !== targetKey);
+    if (removed.isPrimary && next.length > 0 && !next.some((item) => item.isPrimary)) {
+      next[0] = { ...next[0], isPrimary: true };
+    }
+    setProductImages(next);
+
+    if (next.length === 0) {
+      setUploadProgress(null);
+      setUploadStatus('idle');
+      setUploadMessage(null);
+    }
   }
 
   async function onFileSelect(selected: File | null) {
@@ -272,7 +531,13 @@ export function CatalogFormPage({ kind }: { kind: CatalogKind }) {
       errors.displayOrder = 'Display order must be a whole number.';
     }
 
-    if (uploading) {
+    if (kind === 'products') {
+      if (uploading) {
+        errors.image = 'Please wait for the image upload to finish.';
+      } else if (productImages.length === 0) {
+        errors.image = 'Choose an image.';
+      }
+    } else if (uploading) {
       errors.image = 'Please wait for the image upload to finish.';
     } else if (!selectedImage) {
       errors.image = 'Choose an image.';
@@ -285,18 +550,45 @@ export function CatalogFormPage({ kind }: { kind: CatalogKind }) {
 
     setSaving(true);
     try {
-      const payload: CatalogInput = {
-        name: trimmedName,
-        slug: trimmedSlug || undefined,
-        description: trimmedDescription,
-        category: trimmedCategory,
-        imageUrl: selectedImage!.imageUrl,
-        imagePublicId: selectedImage!.imagePublicId ?? undefined,
-        imageFilename: selectedImage!.imageFilename ?? undefined,
-        price: priceValue,
-        displayOrder: orderValue,
-        isActive,
-      };
+      const primaryProductImage =
+        kind === 'products'
+          ? (productImages.find((img) => img.isPrimary) ?? productImages[0])
+          : null;
+
+      const payload: CatalogInput =
+        kind === 'products' && primaryProductImage
+          ? {
+              name: trimmedName,
+              slug: trimmedSlug || undefined,
+              description: trimmedDescription,
+              category: trimmedCategory,
+              imageUrl: primaryProductImage.imageUrl,
+              imagePublicId: primaryProductImage.imagePublicId ?? undefined,
+              imageFilename: primaryProductImage.imageFilename ?? undefined,
+              images: productImages.map((img, idx) => ({
+                ...(img.id ? { id: img.id } : {}),
+                imageUrl: img.imageUrl,
+                imagePublicId: img.imagePublicId ?? undefined,
+                imageFilename: img.imageFilename ?? undefined,
+                sortOrder: idx,
+                isPrimary: img.isPrimary,
+              })),
+              price: priceValue,
+              displayOrder: orderValue,
+              isActive,
+            }
+          : {
+              name: trimmedName,
+              slug: trimmedSlug || undefined,
+              description: trimmedDescription,
+              category: trimmedCategory,
+              imageUrl: selectedImage!.imageUrl,
+              imagePublicId: selectedImage!.imagePublicId ?? undefined,
+              imageFilename: selectedImage!.imageFilename ?? undefined,
+              price: priceValue,
+              displayOrder: orderValue,
+              isActive,
+            };
 
       if (isEdit && id) {
         await catalogApi.update(kind, id, payload);
@@ -305,6 +597,7 @@ export function CatalogFormPage({ kind }: { kind: CatalogKind }) {
       }
 
       setPendingPublicId(null);
+      unsavedPublicIdsRef.current.clear();
       notify(`${isEdit ? 'Updated' : 'Created'} ${labels.singular} "${trimmedName}".`);
       navigate(`/${kind}`);
     } catch (err) {
@@ -364,7 +657,10 @@ export function CatalogFormPage({ kind }: { kind: CatalogKind }) {
       <form className="card form-card" onSubmit={onSubmit} noValidate>
         <div className="form-grid">
           <div className="field">
-            <label htmlFor="name">Name</label>
+            <div className="field-label-row">
+              <label htmlFor="name">Name</label>
+              <span className="field-badge is-required">* Required</span>
+            </div>
             <input
               id="name"
               value={name}
@@ -376,7 +672,10 @@ export function CatalogFormPage({ kind }: { kind: CatalogKind }) {
           </div>
 
           <div className="field">
-            <label htmlFor="slug">URL slug</label>
+            <div className="field-label-row">
+              <label htmlFor="slug">URL slug</label>
+              <span className="field-badge is-optional">Optional</span>
+            </div>
             <input
               id="slug"
               value={slug}
@@ -394,7 +693,10 @@ export function CatalogFormPage({ kind }: { kind: CatalogKind }) {
           </div>
 
           <div className="field">
-            <label htmlFor="category">Category</label>
+            <div className="field-label-row">
+              <label htmlFor="category">Category</label>
+              <span className="field-badge is-required">* Required</span>
+            </div>
             <input
               id="category"
               value={category}
@@ -406,7 +708,10 @@ export function CatalogFormPage({ kind }: { kind: CatalogKind }) {
           </div>
 
           <div className="field">
-            <label htmlFor="price">Price (INR)</label>
+            <div className="field-label-row">
+              <label htmlFor="price">Price (INR)</label>
+              <span className="field-badge is-optional">Optional</span>
+            </div>
             <input
               id="price"
               type="number"
@@ -421,7 +726,10 @@ export function CatalogFormPage({ kind }: { kind: CatalogKind }) {
           </div>
 
           <div className="field">
-            <label htmlFor="displayOrder">Display order</label>
+            <div className="field-label-row">
+              <label htmlFor="displayOrder">Display order</label>
+              <span className="field-badge is-optional">Optional</span>
+            </div>
             <input
               id="displayOrder"
               type="number"
@@ -437,19 +745,25 @@ export function CatalogFormPage({ kind }: { kind: CatalogKind }) {
           </div>
 
           <div className="field checkbox-field">
-            <label className="checkbox-row">
-              <input
-                type="checkbox"
-                checked={isActive}
-                onChange={(event) => setIsActive(event.target.checked)}
-                disabled={saving}
-              />
-              <span>Visible on the public site</span>
-            </label>
+            <div className="field-label-row">
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={isActive}
+                  onChange={(event) => setIsActive(event.target.checked)}
+                  disabled={saving}
+                />
+                <span>Visible on the public site</span>
+              </label>
+              <span className="field-badge is-optional">Optional</span>
+            </div>
           </div>
 
           <div className="field full">
-            <label htmlFor="description">Description</label>
+            <div className="field-label-row">
+              <label htmlFor="description">Description</label>
+              <span className="field-badge is-required">* Required</span>
+            </div>
             <textarea
               id="description"
               rows={5}
@@ -464,18 +778,37 @@ export function CatalogFormPage({ kind }: { kind: CatalogKind }) {
           </div>
 
           <div className="field full">
-            <label>Image</label>
-            <ImageUploader
-              previewUrl={preview}
-              fileName={file?.name ?? null}
-              disabled={saving || !uploadsEnabled}
-              uploading={uploading}
-              progress={uploadProgress}
-              uploadStatus={uploadStatus}
-              statusMessage={uploadMessage}
-              onSelect={onFileSelect}
-              onRemove={onImageRemove}
-            />
+            <div className="field-label-row">
+              <label>{kind === 'products' ? 'Product Images' : 'Image'}</label>
+              <span className="field-badge is-required">* Required</span>
+            </div>
+            {kind === 'products' ? (
+              <ProductImagesManager
+                images={productImages}
+                disabled={saving || !uploadsEnabled}
+                uploading={uploading}
+                progress={uploadProgress}
+                uploadStatus={uploadStatus}
+                statusMessage={uploadMessage}
+                onAddFiles={onAddProductFiles}
+                onReplaceFile={onReplaceProductFile}
+                onSetPrimary={onSetPrimaryProductImage}
+                onMove={onMoveProductImage}
+                onRemove={onRemoveProductImage}
+              />
+            ) : (
+              <ImageUploader
+                previewUrl={preview}
+                fileName={file?.name ?? null}
+                disabled={saving || !uploadsEnabled}
+                uploading={uploading}
+                progress={uploadProgress}
+                uploadStatus={uploadStatus}
+                statusMessage={uploadMessage}
+                onSelect={onFileSelect}
+                onRemove={onImageRemove}
+              />
+            )}
             {fieldErrors.image && <span className="field-error">{fieldErrors.image}</span>}
           </div>
         </div>
@@ -487,7 +820,13 @@ export function CatalogFormPage({ kind }: { kind: CatalogKind }) {
           <button
             type="submit"
             className="btn btn-primary"
-            disabled={saving || uploading || (!isEdit && !uploadsEnabled && !selectedImage)}
+            disabled={
+              saving ||
+              uploading ||
+              (!isEdit &&
+                !uploadsEnabled &&
+                (kind === 'products' ? productImages.length === 0 : !selectedImage))
+            }
           >
             <Save size={16} aria-hidden="true" />
             {saving ? 'Saving…' : isEdit ? 'Save changes' : `Create ${labels.singular}`}

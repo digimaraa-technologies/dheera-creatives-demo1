@@ -226,4 +226,134 @@ describe('catalogue form', () => {
     expect(screen.getByRole('button', { name: 'Create product' })).toBeDisabled();
     expect(screen.getByLabelText('Image file')).toBeDisabled();
   });
+
+  it('displays * Required and Optional indicators accurately on create and edit forms', async () => {
+    renderForm('/products/new');
+
+    expect(await screen.findAllByText('* Required')).toHaveLength(4);
+    expect(screen.getAllByText('Optional')).toHaveLength(4);
+
+    get.mockResolvedValue(PRODUCT);
+    renderForm('/products/product-1/edit');
+    await screen.findByRole('heading', { name: 'Edit product' });
+    expect(screen.getAllByText('* Required').length).toBeGreaterThanOrEqual(4);
+    expect(screen.getAllByText('Optional').length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('supports uploading multiple images, changing primary, reordering, replacing, and saving ordered gallery', async () => {
+    const fileA = new File(['a'], 'a.png', { type: 'image/png' });
+    const fileB = new File(['b'], 'b.png', { type: 'image/png' });
+    const fileC = new File(['c'], 'c.png', { type: 'image/png' });
+
+    upload
+      .mockResolvedValueOnce({
+        imageUrl: 'https://res.cloudinary.com/demo/image/upload/v1/dheera/products/a.png',
+        imagePublicId: 'dheera/products/00000000-0000-0000-0000-000000000011',
+      })
+      .mockResolvedValueOnce({
+        imageUrl: 'https://res.cloudinary.com/demo/image/upload/v1/dheera/products/b.png',
+        imagePublicId: 'dheera/products/00000000-0000-0000-0000-000000000012',
+      })
+      .mockResolvedValueOnce({
+        imageUrl: 'https://res.cloudinary.com/demo/image/upload/v1/dheera/products/c.png',
+        imagePublicId: 'dheera/products/00000000-0000-0000-0000-000000000013',
+      });
+    create.mockResolvedValue(PRODUCT);
+
+    const user = userEvent.setup();
+    renderForm('/products/new');
+
+    expect(screen.getByText('Product Images')).toBeInTheDocument();
+    await user.upload(screen.getByLabelText('Image file'), [fileA, fileB]);
+    expect(await screen.findByText('Uploaded 2 images successfully.')).toBeInTheDocument();
+
+    // Select second image as Primary and move it earlier (to index 0).
+    await user.click(screen.getByRole('button', { name: 'Set Primary' }));
+    await user.click(screen.getByRole('button', { name: 'Move image 2 earlier' }));
+
+    // Replace second image (formerly first image) with fileC; cleans up old unsaved imageA.
+    await user.upload(screen.getByLabelText('Replace image 2'), fileC);
+    await waitFor(() =>
+      expect(deleteUpload).toHaveBeenCalledWith(
+        'products',
+        'dheera/products/00000000-0000-0000-0000-000000000011',
+      ),
+    );
+
+    await user.type(screen.getByLabelText('Name'), 'Layered Aari Blouse');
+    await user.type(screen.getByLabelText('Description'), 'Rich gallery blouse');
+    await user.type(screen.getByLabelText('Category'), 'Bridal Blouses');
+    await user.click(screen.getByRole('button', { name: 'Create product' }));
+
+    expect(await screen.findByText('Product list')).toBeInTheDocument();
+    expect(create).toHaveBeenCalledWith(
+      'products',
+      expect.objectContaining({
+        imageUrl: 'https://res.cloudinary.com/demo/image/upload/v1/dheera/products/b.png',
+        imagePublicId: 'dheera/products/00000000-0000-0000-0000-000000000012',
+        images: [
+          expect.objectContaining({
+            imageUrl: 'https://res.cloudinary.com/demo/image/upload/v1/dheera/products/b.png',
+            sortOrder: 0,
+            isPrimary: true,
+          }),
+          expect.objectContaining({
+            imageUrl: 'https://res.cloudinary.com/demo/image/upload/v1/dheera/products/c.png',
+            sortOrder: 1,
+            isPrimary: false,
+          }),
+        ],
+      }),
+    );
+  });
+
+  it('loads existing gallery in edit mode and defers persisted Cloudinary deletion until Save', async () => {
+    get.mockResolvedValue({
+      ...PRODUCT,
+      images: [
+        {
+          id: 'img-a',
+          imageUrl: 'https://res.cloudinary.com/demo/image/upload/v1/dheera/products/old-id.png',
+          imagePublicId: 'dheera/products/00000000-0000-0000-0000-000000000001',
+          sortOrder: 0,
+          isPrimary: true,
+        },
+        {
+          id: 'img-b',
+          imageUrl: 'https://res.cloudinary.com/demo/image/upload/v1/dheera/products/second.png',
+          imagePublicId: 'dheera/products/00000000-0000-0000-0000-000000000022',
+          sortOrder: 1,
+          isPrimary: false,
+        },
+      ],
+    });
+    update.mockResolvedValue(PRODUCT);
+
+    const user = userEvent.setup();
+    renderForm('/products/product-1/edit');
+    await screen.findByRole('heading', { name: 'Edit product' });
+
+    const removeButtons = screen.getAllByRole('button', { name: 'Remove' });
+    expect(removeButtons).toHaveLength(2);
+
+    // Removing a persisted image must NOT call deleteUpload immediately before Save.
+    await user.click(removeButtons[1]);
+    expect(deleteUpload).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(update).toHaveBeenCalled());
+    expect(update).toHaveBeenCalledWith(
+      'products',
+      'product-1',
+      expect.objectContaining({
+        images: [
+          expect.objectContaining({
+            id: 'img-a',
+            isPrimary: true,
+            sortOrder: 0,
+          }),
+        ],
+      }),
+    );
+  });
 });

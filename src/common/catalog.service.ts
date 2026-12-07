@@ -9,6 +9,7 @@ import { UploadsService } from '../uploads/uploads.service';
 import {
   CatalogItemDto,
   CreateCatalogItemDto,
+  PublicCatalogItemDto,
   UpdateCatalogItemDto,
 } from './catalog-item.dto';
 import { AdminCatalogQueryDto, PublicCatalogQueryDto } from './catalog-query.dto';
@@ -17,7 +18,7 @@ import { Paginated, pageArgs } from './pagination';
 import { ReorderItemDto, assertUniqueReorderItems } from './reorder.dto';
 import { slugify } from './slug';
 
-interface CatalogRow {
+export interface CatalogRow {
   id: string;
   name: string;
   slug: string;
@@ -60,21 +61,23 @@ export class CatalogResourceService {
   }
 
   async list(query: AdminCatalogQueryDto): Promise<Paginated<CatalogItemDto>> {
-    return this.findPage(query, query.isActive, false);
+    return this.findPage(query, query.isActive, false, toDto);
   }
 
-  async listPublic(query: PublicCatalogQueryDto): Promise<Paginated<CatalogItemDto>> {
-    return this.findPage(query, true, true);
+  async listPublic(
+    query: PublicCatalogQueryDto,
+  ): Promise<Paginated<PublicCatalogItemDto>> {
+    return this.findPage(query, true, true, toPublicDto);
   }
 
-  async findBySlug(slug: string): Promise<CatalogItemDto> {
+  async findBySlug(slug: string): Promise<PublicCatalogItemDto> {
     const row = await this.delegate.findFirst({
       where: { slug, isActive: true },
     });
     if (!row) {
       throw new NotFoundException(`${this.labels.title} not found`);
     }
-    return toDto(row);
+    return toPublicDto(row);
   }
 
   async findById(id: string): Promise<CatalogItemDto> {
@@ -217,11 +220,12 @@ export class CatalogResourceService {
     return { success: true, updated: items.length };
   }
 
-  private async findPage(
+  private async findPage<T>(
     query: PublicCatalogQueryDto & Partial<AdminCatalogQueryDto>,
     isActive: boolean | undefined,
     activeCategoriesOnly: boolean,
-  ): Promise<Paginated<CatalogItemDto>> {
+    mapRow: (row: CatalogRow) => T,
+  ): Promise<Paginated<T>> {
     const where: Record<string, unknown> = {};
     if (isActive !== undefined) where.isActive = isActive;
     if (query.category) where.category = query.category;
@@ -243,7 +247,7 @@ export class CatalogResourceService {
     ]);
 
     return {
-      items: rows.map(toDto),
+      items: rows.map(mapRow),
       total,
       page: query.page,
       pageSize: query.pageSize,
@@ -254,7 +258,7 @@ export class CatalogResourceService {
     };
   }
 
-  private resolveSlug(value: string): string {
+  protected resolveSlug(value: string): string {
     const slug = slugify(value);
     if (!slug) {
       throw new BadRequestException('Slug cannot be empty');
@@ -262,7 +266,7 @@ export class CatalogResourceService {
     return slug;
   }
 
-  private mapWriteError(error: unknown): Error {
+  protected mapWriteError(error: unknown): Error {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
       return new ConflictException(`A ${this.labels.singular} with this slug already exists`);
     }
@@ -270,7 +274,23 @@ export class CatalogResourceService {
   }
 }
 
-function toDto(row: CatalogRow): CatalogItemDto {
+export function toPublicDto(row: CatalogRow): PublicCatalogItemDto {
+  return {
+    id: row.id,
+    name: row.name,
+    slug: row.slug,
+    description: row.description,
+    category: row.category,
+    imageUrl: row.imageUrl,
+    price: row.price === null ? null : Number(row.price),
+    displayOrder: row.displayOrder,
+    isActive: row.isActive,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+export function toDto(row: CatalogRow): CatalogItemDto {
   return {
     id: row.id,
     name: row.name,
